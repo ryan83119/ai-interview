@@ -76,12 +76,9 @@ async function extractTextFromFile(file: File): Promise<string> {
 
 export async function POST(req: Request) {
   try {
-    const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json(
-        { error: '找不到 GEMINI_API_KEY，請確認 .env.local 已正確設定。' },
-        { status: 500 }
-      );
+    let reqApiKey = req.headers.get('x-gemini-api-key') || '';
+    if (!reqApiKey && req.headers.get('authorization')?.startsWith('Bearer ')) {
+      reqApiKey = req.headers.get('authorization')?.slice(7) || '';
     }
 
     let jobUrl = '';
@@ -96,6 +93,7 @@ export async function POST(req: Request) {
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
+      if (!reqApiKey) reqApiKey = (formData.get('apiKey') as string) || '';
       jobUrl = (formData.get('jobUrl') as string) || '';
       companyName = (formData.get('companyName') as string) || '';
       jobTitle = (formData.get('jobTitle') as string) || '';
@@ -122,6 +120,7 @@ export async function POST(req: Request) {
       }
     } else {
       const body = await req.json();
+      if (!reqApiKey) reqApiKey = body.apiKey || '';
       jobUrl = body.jobUrl || '';
       companyName = body.companyName || '';
       jobTitle = body.jobTitle || '';
@@ -129,6 +128,17 @@ export async function POST(req: Request) {
       resume = body.resume || '';
       history = body.history || [];
       totalQuestions = Number(body.totalQuestions) || 3;
+    }
+
+    const apiKey = reqApiKey.trim();
+    if (!apiKey) {
+      return NextResponse.json(
+        {
+          error:
+            '尚未設定 Google Gemini API Key。本系統採用 BYOK (自備金鑰) 模式，請先點擊右上角「API Key 設定」輸入您的金鑰。'
+        },
+        { status: 401 }
+      );
     }
 
     // 若使用者輸入了網址，且未填寫詳細內容，自動由後端解析（支援 104、CakeResume 等）

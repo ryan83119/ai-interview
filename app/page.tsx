@@ -33,7 +33,10 @@ import {
   Compass,
   HelpCircle as QuestionIcon,
   Building2,
-  Link2
+  Link2,
+  Key,
+  ShieldCheck,
+  ExternalLink
 } from 'lucide-react';
 
 interface Message {
@@ -130,6 +133,13 @@ const FAQS = [
 export default function SaaSInterviewApp() {
   const [currentView, setCurrentView] = useState<'landing' | 'simulator'>('landing');
 
+  // BYOK (Bring Your Own Key) 狀態
+  const [apiKey, setApiKey] = useState('');
+  const [tempApiKey, setTempApiKey] = useState('');
+  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [showKeyPlaintext, setShowKeyPlaintext] = useState(false);
+  const [apiKeySavedSuccess, setApiKeySavedSuccess] = useState(false);
+
   // 面試狀態
   const [phase, setPhase] = useState<'setup' | 'interview' | 'report'>('setup');
   const [jobUrl, setJobUrl] = useState('');
@@ -171,6 +181,46 @@ export default function SaaSInterviewApp() {
     }
   }, [history, loading, phase]);
 
+  // 初始化從 localStorage 讀取使用者設定的 Gemini API Key (BYOK)
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const storedKey = localStorage.getItem('byok_gemini_api_key') || '';
+      if (storedKey) {
+        setApiKey(storedKey);
+        setTempApiKey(storedKey);
+      }
+    }
+  }, []);
+
+  // 儲存金鑰至 localStorage
+  const handleSaveApiKey = () => {
+    const trimmed = tempApiKey.trim();
+    if (!trimmed) {
+      setError('請輸入有效的 Google Gemini API Key');
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('byok_gemini_api_key', trimmed);
+    }
+    setApiKey(trimmed);
+    setApiKeySavedSuccess(true);
+    setError(null);
+    setTimeout(() => {
+      setApiKeySavedSuccess(false);
+      setShowApiKeyModal(false);
+    }, 700);
+  };
+
+  // 清除本地金鑰
+  const handleRemoveApiKey = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('byok_gemini_api_key');
+    }
+    setApiKey('');
+    setTempApiKey('');
+    setApiKeySavedSuccess(false);
+  };
+
   const launchSimulator = () => {
     setCurrentView('simulator');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -198,9 +248,13 @@ export default function SaaSInterviewApp() {
     try {
       const formData = new FormData();
       formData.append('file', file);
+      if (apiKey) {
+        formData.append('apiKey', apiKey.trim());
+      }
 
       const res = await fetch('/api/parse-resume', {
         method: 'POST',
+        headers: apiKey ? { 'x-gemini-api-key': apiKey.trim() } : undefined,
         body: formData
       });
 
@@ -273,6 +327,13 @@ export default function SaaSInterviewApp() {
 
   // 開始面試 -> 取得開場自我介紹題目
   const handleStartInterview = async () => {
+    if (!apiKey.trim()) {
+      setTempApiKey('');
+      setShowApiKeyModal(true);
+      setError('請先設定您的 Google Gemini API Key 即可開始模擬面試（BYOK 自備金鑰模式）。');
+      return;
+    }
+
     if (!resume.trim()) {
       setError('請先上傳履歷檔案或貼上您的履歷內容，以利 AI 面試官進行深入提問。');
       return;
@@ -296,8 +357,12 @@ export default function SaaSInterviewApp() {
     try {
       const res = await fetch('/interview', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-gemini-api-key': apiKey.trim()
+        },
         body: JSON.stringify({
+          apiKey: apiKey.trim(),
           jobUrl: jobUrl.trim(),
           companyName: companyName.trim(),
           jobTitle: jobTitle.trim(),
@@ -328,14 +393,24 @@ export default function SaaSInterviewApp() {
 
   // 呼叫面試 API 推進流程
   const requestInterviewResponse = async (historyToSend: Message[]) => {
+    if (!apiKey.trim()) {
+      setShowApiKeyModal(true);
+      setError('請先設定您的 Google Gemini API Key。');
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     try {
       const res = await fetch('/interview', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-gemini-api-key': apiKey.trim()
+        },
         body: JSON.stringify({
+          apiKey: apiKey.trim(),
           jobUrl: jobUrl.trim(),
           companyName: companyName.trim(),
           jobTitle: jobTitle.trim(),
@@ -507,6 +582,31 @@ export default function SaaSInterviewApp() {
           </nav>
 
           <div className="flex items-center gap-3">
+            {/* BYOK API Key 設定按鈕 */}
+            <button
+              type="button"
+              onClick={() => {
+                setTempApiKey(apiKey);
+                setShowApiKeyModal(true);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border transition-all cursor-pointer shadow-2xs ${
+                apiKey
+                  ? 'bg-white/90 hover:bg-white text-[#2C624E] border-[#C5DDD2]'
+                  : 'bg-[#FDF6F0] hover:bg-white text-[#A25027] border-[#ECCBB9]'
+              }`}
+              title={apiKey ? 'Google Gemini API Key 已就緒' : '點擊設定您的 Google Gemini API Key (BYOK 模式)'}
+            >
+              <Key className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {apiKey ? 'API Key 已就緒' : '設定 API Key'}
+              </span>
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  apiKey ? 'bg-[#2D6A4F]' : 'bg-[#C47A53] animate-pulse'
+                }`}
+              />
+            </button>
+
             {currentView === 'landing' ? (
               <button
                 type="button"
@@ -893,6 +993,63 @@ export default function SaaSInterviewApp() {
 
               {/* 輸入表單卡片 */}
               <div className="bg-white/80 backdrop-blur-sm border border-[#E5DFD6] rounded-2xl p-6 sm:p-8 shadow-xs space-y-6">
+                {/* BYOK 自備金鑰模式提示卡片 */}
+                <div
+                  className={`rounded-2xl p-4 sm:p-5 border transition-all ${
+                    apiKey
+                      ? 'bg-[#F2F7F4] border-[#C8E6D3] text-[#2D6A4F]'
+                      : 'bg-[#FAF6F0] border-[#ECCBB9] text-[#7A4222]'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                          apiKey ? 'bg-[#2D6A4F]/10 text-[#2D6A4F]' : 'bg-[#C47A53]/10 text-[#C47A53]'
+                        }`}
+                      >
+                        <Key className="w-4 h-4" />
+                      </div>
+                      <div className="space-y-0.5">
+                        <div className="text-xs sm:text-sm font-bold flex items-center gap-2">
+                          <span>
+                            BYOK 自備金鑰模式：{apiKey ? 'API Key 已配置就緒' : '尚未輸入 API Key'}
+                          </span>
+                          <span
+                            className={`text-[10px] font-medium px-2 py-0.5 rounded-full border ${
+                              apiKey
+                                ? 'bg-white text-[#2D6A4F] border-[#C8E6D3]'
+                                : 'bg-white text-[#C47A53] border-[#ECCBB9]'
+                            }`}
+                          >
+                            {apiKey ? '本地儲存 (localStorage)' : '純前端安全存儲'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] sm:text-xs opacity-85 leading-relaxed">
+                          {apiKey
+                            ? '系統在對話時會直接帶上您的金鑰呼叫 Gemini，伺服器不保存您的金鑰與數據。'
+                            : '本服務不使用環境變數金鑰，請先點擊右方按鈕設定您的 Google Gemini API Key。'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTempApiKey(apiKey);
+                        setShowApiKeyModal(true);
+                      }}
+                      className={`px-4 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shadow-2xs flex-shrink-0 cursor-pointer ${
+                        apiKey
+                          ? 'bg-white hover:bg-[#F2F7F4] text-[#2D6A4F] border border-[#C8E6D3]'
+                          : 'bg-[#C47A53] hover:bg-[#B36841] text-white'
+                      }`}
+                    >
+                      <Key className="w-3.5 h-3.5" />
+                      {apiKey ? '變更金鑰' : '立即設定 API Key'}
+                    </button>
+                  </div>
+                </div>
+
                 {/* 目標職缺與公司設定 */}
                 <div className="bg-[#FAF8F5] border border-[#DDD6CC] rounded-2xl p-5 sm:p-6 space-y-4">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-[#EDE7DF] pb-3">
@@ -1273,7 +1430,7 @@ export default function SaaSInterviewApp() {
                     ) : (
                       <>
                         開始模擬面試
-                        {totalQuestions ? `（自我介紹 ＋ 正式 ${totalQuestions} 題 ＋ 結尾反問）` : '（請先於上方選擇題數）'}
+                        {!apiKey ? '（請先設定 API Key）' : totalQuestions ? `（自我介紹 ＋ 正式 ${totalQuestions} 題 ＋ 結尾反問）` : '（請先於上方選擇題數）'}
                         <ArrowRight className="w-4 h-4" />
                       </>
                     )}
@@ -1814,6 +1971,132 @@ export default function SaaSInterviewApp() {
           </div>
         </div>
       </footer>
+
+      {/* ======================= BYOK API Key 設定 Modal ======================= */}
+      {showApiKeyModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-[#FAF8F5] border border-[#DDD6CC] rounded-3xl p-6 sm:p-8 max-w-lg w-full shadow-2xl space-y-6 relative animate-in zoom-in-95 duration-200">
+            {/* 關閉按鈕 */}
+            <button
+              type="button"
+              onClick={() => setShowApiKeyModal(false)}
+              className="absolute top-5 right-5 p-2 rounded-full text-[#7A827D] hover:bg-[#EFEAE2] transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-2xl bg-[#4A6B62]/10 text-[#4A6B62] flex items-center justify-center flex-shrink-0 shadow-2xs">
+                <Key className="w-5 h-5" />
+              </div>
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-bold text-[#1E2321]">
+                    設定 Google Gemini API Key
+                  </h3>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#EFEAE2] text-[#4A6B62] border border-[#DFD8CD]">
+                    BYOK 模式
+                  </span>
+                </div>
+                <p className="text-xs text-[#666F69] leading-relaxed">
+                  本系統採用自備金鑰模式（Bring Your Own Key），金鑰僅會保存在您瀏覽器的本地儲存空間 (localStorage)，安全不外洩。
+                </p>
+              </div>
+            </div>
+
+            {/* 安全提示警示框 */}
+            <div className="bg-[#EFEAE2]/60 border border-[#DFD8CD] rounded-2xl p-4 flex items-start gap-3 text-xs text-[#4A544E] leading-relaxed">
+              <ShieldCheck className="w-4 h-4 text-[#4A6B62] mt-0.5 flex-shrink-0" />
+              <div>
+                <strong>隱私與安全承諾：</strong>
+                所有 API 請求將直接帶上您的金鑰呼叫 Gemini 服務，伺服器不保存、不紀錄您的金鑰與對話內容。
+              </div>
+            </div>
+
+            {/* 輸入欄位 */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-[#38403C]">
+                  Gemini API Key
+                </label>
+                <a
+                  href="https://aistudio.google.com/app/apikey"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-[#4A6B62] hover:text-[#38544D] font-medium flex items-center gap-1 hover:underline"
+                >
+                  <span>免費獲取 Gemini API Key</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+
+              <div className="relative">
+                <input
+                  type={showKeyPlaintext ? 'text' : 'password'}
+                  value={tempApiKey}
+                  onChange={(e) => setTempApiKey(e.target.value)}
+                  placeholder="例如：AIzaSy..."
+                  className="w-full px-4 py-3 pr-11 rounded-xl bg-white border border-[#DDD6CC] focus:border-[#4A6B62] focus:outline-hidden font-mono text-xs placeholder:text-[#A0A8A2] transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKeyPlaintext(!showKeyPlaintext)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1.5 text-[#7A827D] hover:text-[#2C302E] transition-colors cursor-pointer"
+                  title={showKeyPlaintext ? '隱藏金鑰' : '顯示金鑰'}
+                >
+                  {showKeyPlaintext ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+
+              <p className="text-[11px] text-[#8A918C]">
+                格式通常為以「AIzaSy」開頭之 39 碼字串。若尚未擁有金鑰，可在 Google AI Studio 免費申請。
+              </p>
+            </div>
+
+            {/* 成功儲存動態提示 */}
+            {apiKeySavedSuccess && (
+              <div className="p-3 rounded-xl bg-[#EAF5EF] border border-[#C8E6D3] text-xs font-semibold text-[#2D6A4F] flex items-center gap-2 animate-in fade-in">
+                <Check className="w-4 h-4" />
+                金鑰已成功儲存至瀏覽器本地！
+              </div>
+            )}
+
+            {/* 按鈕組 */}
+            <div className="flex items-center justify-between gap-3 pt-2">
+              {apiKey ? (
+                <button
+                  type="button"
+                  onClick={handleRemoveApiKey}
+                  className="px-4 py-2.5 rounded-xl border border-[#F1D4CD] bg-[#FBF0EE] hover:bg-[#F8E3DF] text-[#A63A2D] text-xs font-medium transition-all cursor-pointer"
+                >
+                  清除已存金鑰
+                </button>
+              ) : (
+                <span />
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowApiKeyModal(false)}
+                  className="px-4 py-2.5 rounded-xl border border-[#DDD6CC] bg-white hover:bg-[#F3EFEA] text-[#555E59] text-xs font-medium transition-all cursor-pointer"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveApiKey}
+                  disabled={!tempApiKey.trim()}
+                  className="px-6 py-2.5 rounded-xl bg-[#4A6B62] hover:bg-[#3D5952] text-white text-xs font-bold transition-all shadow-sm hover:shadow-md disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  儲存金鑰
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

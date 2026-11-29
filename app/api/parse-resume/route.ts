@@ -55,9 +55,14 @@ export async function POST(req: Request) {
         console.warn('unpdf extraction failed, trying fallback:', unpdfErr);
       }
 
-      // 2. 若 unpdf 萃取文字極少（如掃描圖片型 PDF），啟用 Gemini 視覺/多模態 OCR 解析
+      // 2. 若 unpdf 萃取文字極少（如掃描圖片型 PDF），啟用 Gemini 視覺/多模態 OCR 解析 (支援 BYOK 使用者金鑰)
       if (!extractedText || extractedText.trim().length < 20) {
-        const apiKey = process.env.GEMINI_API_KEY;
+        let reqApiKey = req.headers.get('x-gemini-api-key') || '';
+        if (!reqApiKey && req.headers.get('authorization')?.startsWith('Bearer ')) {
+          reqApiKey = req.headers.get('authorization')?.slice(7) || '';
+        }
+        if (!reqApiKey) reqApiKey = (formData.get('apiKey') as string) || '';
+        const apiKey = reqApiKey.trim();
         if (apiKey) {
           try {
             const base64Data = Buffer.from(arrayBuffer).toString('base64');
